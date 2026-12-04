@@ -5,19 +5,22 @@ struct ContentView: View {
     @State private var authManager = HNAuthManager()
     @State private var hideManager = HNHideManager()
     @State private var columnVisibility: NavigationSplitViewVisibility = .all
+    @State private var styleController = StyleController()
 
     var body: some View {
-        NavigationSplitView(
-            columnVisibility: $columnVisibility
-        ) {
-            Group {
-                SidebarView(viewModel: viewModel, authManager: authManager)
-                    .toolbar(removing: .sidebarToggle)
+        ZStack {
+            if styleController.style == .obsidian {
+                ObsidianShell(viewModel: viewModel, authManager: authManager, hideManager: hideManager, controller: styleController)
+                    .transition(.identity)
+            } else {
+                classicShell
+                    .transition(.identity)
             }
-            .navigationSplitViewColumnWidth(min: 250, ideal: 375, max: 375)
-        } detail: {
-            DetailView(viewModel: viewModel, authManager: authManager, hideManager: hideManager, columnVisibility: $columnVisibility)
+            StyleTransitionOverlay(controller: styleController)
         }
+        .environment(styleController)
+        .environment(\.appStyle, styleController.style)
+        .background(WindowChrome(style: styleController.style))
         .task {
             await authManager.restoreSession()
             viewModel.loggedInUsername = authManager.isLoggedIn ? authManager.username : nil
@@ -38,16 +41,28 @@ struct ContentView: View {
                 }
             }
         }
-        .onAppear {
-            applyAppearance(viewModel.appearanceMode)
-        }
-        .onChange(of: viewModel.appearanceMode) {
-            applyAppearance(viewModel.appearanceMode)
-        }
+        .onAppear { applyAppearance(viewModel.appearanceMode) }
+        .onChange(of: viewModel.appearanceMode) { applyAppearance(viewModel.appearanceMode) }
+        .onChange(of: styleController.style) { applyAppearance(viewModel.appearanceMode) }
         .frame(minWidth: 900, minHeight: 600)
         .navigationTitle("Hacker News")
         .background(WindowTabTitleSetter(title: tabTitle))
         .focusedSceneValue(\.feedViewModel, viewModel)
+        .focusedSceneValue(\.styleController, styleController)
+    }
+
+    private var classicShell: some View {
+        NavigationSplitView(
+            columnVisibility: $columnVisibility
+        ) {
+            Group {
+                SidebarView(viewModel: viewModel, authManager: authManager)
+                    .toolbar(removing: .sidebarToggle)
+            }
+            .navigationSplitViewColumnWidth(min: 250, ideal: 375, max: 375)
+        } detail: {
+            DetailView(viewModel: viewModel, authManager: authManager, hideManager: hideManager, columnVisibility: $columnVisibility)
+        }
     }
 
     private var tabTitle: String {
@@ -94,6 +109,10 @@ struct ContentView: View {
     }
 
     private func applyAppearance(_ mode: AppearanceMode) {
+        if styleController.style == .obsidian {
+            NSApp.appearance = NSAppearance(named: .darkAqua)
+            return
+        }
         switch mode {
         case .light: NSApp.appearance = NSAppearance(named: .aqua)
         case .dark: NSApp.appearance = NSAppearance(named: .darkAqua)
