@@ -422,6 +422,7 @@ class WebViewProxy {
             @media (prefers-color-scheme: dark) {
                 .reader-content figcaption { color: #999; }
             }
+            \(readerObsidianOverride)
         </style>
         </head>
         <body>
@@ -434,6 +435,7 @@ class WebViewProxy {
         <div class="reader-content">
             \(content)
         </div>
+        \(readerHighlightScript)
         </body>
         </html>
         """
@@ -797,6 +799,44 @@ class WebViewProxy {
     }
 }
 
+/// Extra reader-mode CSS, only when the Obsidian interface style is active.
+private var readerObsidianOverride: String {
+    guard UserDefaults.standard.string(forKey: "appStyle") == "obsidian" else { return "" }
+    return """
+    :root { color-scheme: dark; }
+    body { font-family: -apple-system, "SF Pro Text", "Helvetica Neue", system-ui, sans-serif !important;
+        background: #0b0b0b !important; color: rgba(255,255,255,.84) !important; max-width: 640px; padding-top: 64px;
+        line-height: 1.75 !important; letter-spacing: -0.003em; font-weight: 400; text-rendering: optimizeLegibility; }
+    .reader-title { font-family: -apple-system, "SF Pro Display", system-ui, sans-serif !important; font-weight: 650 !important;
+        font-size: 2.25em !important; letter-spacing: -0.028em; line-height: 1.12 !important; color: #fff; }
+    .reader-meta { font-family: ui-monospace, "SF Mono", Menlo, monospace !important; font-size: 0.62em !important; color: rgba(255,255,255,.4) !important; text-transform: lowercase; }
+    .reader-content h1, .reader-content h2, .reader-content h3, .reader-content h4 { font-weight: 620; letter-spacing: -0.02em; color: #fff; }
+    .reader-content a, .reader-content a:visited { color: #fff !important; text-decoration: underline; text-decoration-color: rgba(255,255,255,.35); text-underline-offset: 3px; text-decoration-thickness: 1px; }
+    .reader-content blockquote { border-left: 1px solid rgba(255,255,255,.3) !important; color: rgba(255,255,255,.6) !important; }
+    .reader-content { min-width: 0; overflow-wrap: break-word; }
+    .reader-content :not(pre) > code { background: rgba(255,255,255,.08) !important; color: #fff !important; padding: 2px 6px; border-radius: 5px; font-size: .84em; font-family: ui-monospace, "SF Mono", Menlo, monospace !important; overflow-wrap: anywhere; }
+    .code-wrap { position: relative; margin: 1.6em 0; max-width: 100%; }
+    .reader-content pre { margin: 0; max-width: 100%; box-sizing: border-box; overflow-x: auto; overflow-y: hidden; white-space: pre !important; word-wrap: normal; tab-size: 4;
+        padding: 22px 24px 20px !important; background: #131313 !important; border: .5px solid rgba(255,255,255,.09); border-radius: 12px !important;
+        font-family: ui-monospace, "SF Mono", Menlo, monospace !important; font-size: 13px !important; line-height: 1.7 !important; color: rgba(255,255,255,.88) !important; -webkit-overflow-scrolling: touch; }
+    .reader-content pre code { background: none !important; padding: 0 !important; font: inherit !important; color: inherit !important; white-space: pre !important; display: block; width: max-content; min-width: 100%; }
+    .reader-content pre::-webkit-scrollbar { height: 6px; }
+    .reader-content pre::-webkit-scrollbar-track { background: transparent; margin: 0 14px; }
+    .reader-content pre::-webkit-scrollbar-thumb { background: rgba(255,255,255,.2); border-radius: 99px; }
+    .reader-content pre::-webkit-scrollbar-thumb:hover { background: rgba(255,255,255,.35); }
+    .copy-btn { position: absolute; top: 10px; right: 10px; width: 28px; height: 28px; border: 0 !important; border-radius: 8px !important; padding: 0 !important; cursor: pointer;
+        background: rgba(255,255,255,.06) !important; color: rgba(255,255,255,.55) !important; opacity: 0; transition: opacity .18s ease, background .18s ease, color .18s ease; display: grid; place-items: center; font: 10px ui-monospace, monospace; }
+    .code-wrap:hover .copy-btn { opacity: 1; }
+    .copy-btn:hover { background: rgba(255,255,255,.14) !important; color: #fff !important; }
+    .copy-btn.done { opacity: 1; color: #fff !important; width: auto; padding: 0 9px !important; }
+    .tk-k { color: #c9a7ff; font-style: italic; } .tk-s { color: #f1cf9a; } .tk-c { color: #6f7b80; font-style: italic; }
+    .tk-n { color: #8fb4ff; } .tk-f { color: #fff; font-weight: 600; } .tk-t { color: #7fd6c2; } .tk-p { color: rgba(255,255,255,.5); }
+    .reader-content img { border-radius: 10px; }
+    .reader-content th, .reader-content td { border-color: rgba(255,255,255,.14) !important; }
+    ::selection { background: rgba(255,255,255,.25); }
+    """
+}
+
 struct ArticleWebView: NSViewRepresentable {
     let url: URL
     let adBlockingEnabled: Bool
@@ -813,6 +853,7 @@ struct ArticleWebView: NSViewRepresentable {
     @Binding var isLoading: Bool
     @Binding var loadError: String?
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.appStyle) private var appStyle
 
     private static var cachedContentRuleList: WKContentRuleList?
 
@@ -895,6 +936,14 @@ struct ArticleWebView: NSViewRepresentable {
         )
         config.userContentController.addUserScript(formStylingScript)
 
+        if appStyle == .obsidian {
+            config.userContentController.addUserScript(WKUserScript(
+                source: Self.obsidianInstallJS,
+                injectionTime: .atDocumentStart,
+                forMainFrameOnly: true
+            ))
+        }
+
         let scrollScript = WKUserScript(
             source: Self.scrollObserverJS,
             injectionTime: .atDocumentEnd,
@@ -923,7 +972,7 @@ struct ArticleWebView: NSViewRepresentable {
         let appearance = NSAppearance(named: colorScheme == .dark ? .darkAqua : .aqua)!
         webView.appearance = appearance
         appearance.performAsCurrentDrawingAppearance {
-            webView.underPageBackgroundColor = .windowBackgroundColor
+            webView.underPageBackgroundColor = appStyle == .obsidian ? NSColor(red: 0.055, green: 0.055, blue: 0.059, alpha: 1) : .windowBackgroundColor
         }
         webView.pageZoom = CGFloat(textScale)
         webViewProxy?.webView = webView
@@ -937,11 +986,15 @@ struct ArticleWebView: NSViewRepresentable {
         let appearance = NSAppearance(named: colorScheme == .dark ? .darkAqua : .aqua)!
         webView.appearance = appearance
         appearance.performAsCurrentDrawingAppearance {
-            webView.underPageBackgroundColor = .windowBackgroundColor
+            webView.underPageBackgroundColor = appStyle == .obsidian ? NSColor(red: 0.055, green: 0.055, blue: 0.059, alpha: 1) : .windowBackgroundColor
         }
         let scheme = colorScheme == .dark ? "dark" : "light"
         webView.evaluateJavaScript("if (location.hostname.indexOf('ycombinator.com') !== -1) { document.documentElement.style.colorScheme = '\(scheme)'; }", completionHandler: nil)
         webView.pageZoom = CGFloat(textScale)
+        if context.coordinator.appliedStyle != appStyle {
+            context.coordinator.appliedStyle = appStyle
+            webView.evaluateJavaScript(appStyle == .obsidian ? Self.obsidianInstallJS : Self.obsidianRemoveJS, completionHandler: nil)
+        }
         webView.evaluateJavaScript("window.__hnIsLoggedIn = \(isLoggedIn);", completionHandler: nil)
         if context.coordinator.currentURL != url {
             webView.evaluateJavaScript(Self.pauseAllMediaJS, completionHandler: nil)
@@ -960,6 +1013,61 @@ struct ArticleWebView: NSViewRepresentable {
         webView.configuration.userContentController.removeScriptMessageHandler(forName: "hnLoginHandler")
         webView.configuration.userContentController.removeAllContentRuleLists()
     }
+
+    // MARK: - Obsidian page theme (news.ycombinator.com only)
+
+    static let obsidianCSS = """
+    :root { color-scheme: dark !important; }
+    html, body, #hnmain, body > center, body > center > table { background: #0b0b0b !important; color: #F5F5F5 !important; }
+    body { font: 14px/1.6 -apple-system, "SF Pro Text", system-ui, sans-serif !important; -webkit-font-smoothing: antialiased; }
+    body > center > table, #hnmain { width: min(780px, 100%) !important; margin: 0 auto !important; }
+    ::selection { background: rgba(255,255,255,.35); }
+    a, a:link { color: #F5F5F5 !important; text-decoration: none !important; }
+    a:visited { color: #8d8b87 !important; }
+    a:hover { text-decoration: underline !important; text-underline-offset: 3px; }
+    .titleline, .titleline > a { font: 600 20px/1.3 -apple-system, "SF Pro Display", system-ui, sans-serif !important; letter-spacing: -0.015em; color: #F5F5F5 !important; }
+    .sitebit, .sitebit a, .sitestr { font: 11px ui-monospace, "SF Mono", Menlo, monospace !important; color: rgba(255,255,255,.4) !important; }
+    .subtext, .subtext *, .subline, .subline *, .comhead, .comhead *, .age a, .score, .rank, .pagetop, .yclinks, .yclinks a {
+        font: 11px ui-monospace, "SF Mono", Menlo, monospace !important; color: rgba(255,255,255,.42) !important; }
+    .hnuser, a.hnuser { color: #F5F5F5 !important; }
+    .commtext, .commtext *, .toptext, .toptext *, .comment, .c00, .c5a, .c73, .c82, .c88, .c9c, .cae, .cbe, .cce, .cdd {
+        color: rgba(255,255,255,.88) !important; font: 14.5px/1.65 -apple-system, "SF Pro Text", system-ui, sans-serif !important; }
+    .commtext a, .toptext a { color: #F5F5F5 !important; text-decoration: underline !important; text-decoration-color: rgba(255,255,255,.4); text-underline-offset: 3px; }
+    .morelink, a.morelink { color: #F5F5F5 !important; font: 12px ui-monospace, "SF Mono", monospace !important; }
+    .fatitem { background: transparent !important; border-bottom: .5px solid rgba(255,255,255,.09) !important; border-radius: 0 !important; padding: 18px 0 !important; }
+    tr.athing.comtr > td > table > tbody > tr > td.default { background: transparent !important; border-radius: 0 !important; border-left: .5px solid rgba(255,255,255,.1) !important; padding: 8px 0 8px 14px !important; margin: 0 !important; }
+    tr.athing.comtr > td > table > tbody > tr > td.ind, tr.athing.comtr > td > table > tbody > tr > td.votelinks { background: transparent !important; }
+    .votearrow { filter: invert(1) opacity(.45); }
+    tr.spacer, tr[style*="height:5px"] { height: 10px !important; }
+    pre, code { background: rgba(255,255,255,.05) !important; color: #F5F5F5 !important; border-radius: 6px; font: 12.5px ui-monospace, "SF Mono", monospace !important; }
+    pre { padding: 10px 12px !important; }
+    textarea, input[type=text], input[type=password], input[type=url], input[type=email], select {
+        background: rgba(255,255,255,.045) !important; color: #F5F5F5 !important; border: .5px solid rgba(255,255,255,.14) !important;
+        border-radius: 8px !important; padding: 8px 10px !important; font: 13px -apple-system, system-ui, sans-serif !important; outline: none !important; }
+    textarea:focus, input:focus { border-color: rgba(255,255,255,.45) !important; }
+    input[type=submit], button { background: #F5F5F5 !important; color: #0b0b0b !important; border: 0 !important; border-radius: 999px !important;
+        padding: 6px 16px !important; font: 12px ui-monospace, "SF Mono", monospace !important; cursor: pointer; }
+    .hn-sort-btn { background: transparent !important; border: 0 !important; border-bottom: 1px solid transparent !important; border-radius: 0 !important;
+        color: rgba(255,255,255,.5) !important; font: 12px -apple-system, system-ui, sans-serif !important; padding: 2px 0 !important; margin-right: 12px; }
+    .hn-sort-btn:hover { color: #F5F5F5 !important; }
+    .hn-sort-btn.active { color: #F5F5F5 !important; border-bottom-color: #F5F5F5 !important; background: transparent !important; }
+    #hn-sort-bar .hn-sort-label { color: rgba(255,255,255,.35) !important; font: 11px ui-monospace, "SF Mono", monospace !important; }
+    hr { border: 0; border-top: .5px solid rgba(255,255,255,.09); }
+    td, th { color: inherit; }
+    """
+
+    static let obsidianInstallJS = """
+    (function(){ if (location.hostname.indexOf('ycombinator.com') === -1) return;
+      if (document.getElementById('hn-obsidian')) return;
+      var s = document.createElement('style'); s.id = 'hn-obsidian';
+      s.textContent = `\(obsidianCSS.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "`", with: "\\`"))`;
+      (document.head || document.documentElement).appendChild(s); })();
+    """
+
+    static let obsidianRemoveJS = """
+    (function(){ var e = document.getElementById('hn-obsidian'); if (e) e.remove();
+      document.documentElement.style.colorScheme = ''; })();
+    """
 
     // MARK: - Media Cleanup
 
@@ -1282,6 +1390,7 @@ struct ArticleWebView: NSViewRepresentable {
     final class Coordinator: NSObject, WKScriptMessageHandler, WKNavigationDelegate, WKUIDelegate {
         var parent: ArticleWebView
         var currentURL: URL?
+        var appliedStyle: AppStyle?
         var isActivatingReaderMode = false
 
         init(parent: ArticleWebView) {
@@ -1380,6 +1489,9 @@ struct ArticleWebView: NSViewRepresentable {
 
             let formJS = ArticleWebView.cssInjectionJS(css: ArticleWebView.formStylingCSS)
             webView.evaluateJavaScript(formJS, completionHandler: nil)
+            if parent.appStyle == .obsidian {
+                webView.evaluateJavaScript(ArticleWebView.obsidianInstallJS, completionHandler: nil)
+            }
 
             parent.webViewProxy?.injectCommentSortUI()
 
