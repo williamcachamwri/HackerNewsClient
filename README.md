@@ -1,4 +1,18 @@
-# Hacker News
+# HackerNewsClient
+
+> A fork of [IronsideXXVI/Hacker-News](https://github.com/IronsideXXVI/Hacker-News) by Dylan Ironside, released under the same MIT license. All credit for the original client goes to the upstream project.
+
+## What's different in this fork
+
+- **Obsidian interface style**: minimal, editorial, black and white, over a Metal ordered-dither backdrop with gaussian-blurred reading areas.
+- Switch between **classic** and **obsidian** any time with ⌥⌘T. The switch plays a dithered radial dissolve from the pointer.
+- Collapsible floating sidebar with spring animation.
+- Obsidian theming for the story list, post detail, comments, login, settings and reader mode.
+- Reader mode with a clean sans typeface, syntax-highlighted code blocks, horizontal scrolling and copy buttons.
+- New dithered app icon.
+
+---
+
 
 A native macOS client for [Hacker News](https://news.ycombinator.com), built with SwiftUI.
 
