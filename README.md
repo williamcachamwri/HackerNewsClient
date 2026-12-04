@@ -22,6 +22,13 @@ A native macOS client for [Hacker News](https://news.ycombinator.com), built wit
 
 ## Screenshots
 
+### Obsidian
+
+![Obsidian stories](.github/screenshots/obsidian-stories.png)
+![Obsidian article](.github/screenshots/obsidian-article.png)
+
+### Classic
+
 ![Stories Grid](.github/screenshots/stories-grid.png)
 ![Article View](.github/screenshots/article-view.png)
 ![Comments View](.github/screenshots/comments-view.png)
