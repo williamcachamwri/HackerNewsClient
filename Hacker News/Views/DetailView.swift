@@ -29,15 +29,29 @@ struct DetailView: View {
     @State private var commentsWebViewProxy = WebViewProxy()
     @State private var commentsWebViewID = UUID()
     @FocusState private var isFindFieldFocused: Bool
+    var onToggleStyle: (() -> Void)? = nil
+    @Environment(\.appStyle) private var style
+
+    private var isObsidian: Bool { style == .obsidian }
 
     @ViewBuilder
     private var mainContent: some View {
+        VStack(spacing: 0) {
+            if isObsidian { obsidianBar }
+            routedContent
+        }
+    }
+
+    @ViewBuilder
+    private var routedContent: some View {
         if viewModel.showingSettings {
             SettingsView(viewModel: viewModel)
         } else if let profileURL = viewModel.viewingUserProfileURL {
             profileContentView(url: profileURL)
         } else if let story = viewModel.selectedStory {
             storyContentView(for: story)
+        } else if isObsidian {
+            ObsidianIndexView(viewModel: viewModel, authManager: authManager)
         } else {
             StoryGridView(viewModel: viewModel, authManager: authManager)
         }
@@ -80,9 +94,73 @@ struct DetailView: View {
                 }
             }
             .toolbar { detailToolbarContent }
+            .toolbar(isObsidian ? .hidden : .automatic, for: .windowToolbar)
             .sheet(isPresented: $showingLoginSheet) {
                 LoginSheetView(authManager: authManager, textScale: viewModel.textScale)
             }
+    }
+
+    // MARK: - Obsidian top bar
+
+    private var canGoBackAny: Bool { activeWebViewProxy.canGoBack || viewModel.canNavigateBack }
+    private var canGoForwardAny: Bool { activeWebViewProxy.canGoForward || viewModel.canNavigateForward }
+    private var hasPostModes: Bool {
+        viewModel.selectedStory != nil && viewModel.viewingUserProfileURL == nil
+            && viewModel.selectedStory?.type != "comment" && viewModel.selectedStory?.displayURL != nil
+    }
+
+    private var obsidianBar: some View {
+        HStack(spacing: 18) {
+            TextAction(title: "back") {
+                if activeWebViewProxy.canGoBack { activeWebViewProxy.goBack() } else { viewModel.navigateBack() }
+            }
+            .opacity(canGoBackAny ? 1 : 0.28).allowsHitTesting(canGoBackAny)
+            TextAction(title: "forward") {
+                if activeWebViewProxy.canGoForward { activeWebViewProxy.goForward() } else { viewModel.navigateForward() }
+            }
+            .opacity(canGoForwardAny ? 1 : 0.28).allowsHitTesting(canGoForwardAny)
+            TextAction(title: "refresh") {
+                webViewID = UUID(); commentsWebViewID = UUID()
+                Task { await viewModel.loadFeed() }
+            }
+            TextAction(title: "home") { viewModel.navigateHome() }
+
+            Spacer(minLength: 12)
+
+            if hasPostModes {
+                HStack(spacing: 16) {
+                    TextAction(title: "post", active: viewModel.viewMode == .post) { withAnimation(Obsidian.open) { viewModel.changeViewMode(to: .post) } }
+                    TextAction(title: "comments", active: viewModel.viewMode == .comments) { withAnimation(Obsidian.open) { viewModel.changeViewMode(to: .comments) } }
+                    TextAction(title: "split", active: viewModel.viewMode == .both) { withAnimation(Obsidian.open) { viewModel.changeViewMode(to: .both) } }
+                }
+                Spacer(minLength: 12)
+            }
+
+            if viewModel.selectedStory != nil, viewModel.selectedStory?.displayURL != nil,
+               viewModel.viewMode != .comments, viewModel.viewingUserProfileURL == nil,
+               viewModel.isReaderModeAvailable || viewModel.isReaderModeActive {
+                TextAction(title: "reader", active: viewModel.isReaderModeActive) { toggleReaderMode() }
+            }
+            if let story = viewModel.selectedStory {
+                TextAction(title: viewModel.isBookmarked(story) ? "saved" : "save", active: viewModel.isBookmarked(story)) {
+                    viewModel.toggleBookmark(story)
+                }
+            }
+            if let url = currentExternalURL {
+                TextAction(title: "open ↗") { NSWorkspace.shared.open(url) }
+            }
+            if authManager.isLoggedIn {
+                TextAction(title: "submit") {
+                    if let url = URL(string: "https://news.ycombinator.com/submit") { viewModel.navigateToProfile(url: url) }
+                }
+                TextAction(title: "logout") { Task { await authManager.logout() } }
+            }
+        }
+        .padding(.horizontal, 20)
+        .frame(height: 46)
+        .background { Obsidian.panel.opacity(viewModel.selectedStory != nil || viewModel.viewingUserProfileURL != nil ? 1 : 0) }
+        .overlay(alignment: .bottom) { Hairline().opacity(viewModel.selectedStory != nil || viewModel.viewingUserProfileURL != nil ? 1 : 0) }
+        .animation(.easeOut(duration: 0.25), value: viewModel.selectedStory?.id)
     }
 
     @ToolbarContentBuilder
@@ -271,7 +349,7 @@ struct DetailView: View {
             }
             .padding(.horizontal, 8)
             .padding(.vertical, 5)
-            .background(.quaternary, in: RoundedRectangle(cornerRadius: 6))
+            .background(isObsidian ? AnyShapeStyle(Obsidian.raised) : AnyShapeStyle(.quaternary), in: RoundedRectangle(cornerRadius: isObsidian ? 999 : 6))
 
             Button {
                 proxy.findPrevious(viewModel.findQuery)
@@ -303,7 +381,7 @@ struct DetailView: View {
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 6)
-        .background(.bar)
+        .background(isObsidian ? AnyShapeStyle(Obsidian.panel) : AnyShapeStyle(.bar))
         Divider()
     }
 
@@ -320,13 +398,13 @@ struct DetailView: View {
         GeometryReader { geometry in
             ZStack(alignment: .leading) {
                 Rectangle()
-                    .fill(Color.orange.opacity(0.15))
+                    .fill(isObsidian ? Color.clear : Color.orange.opacity(0.15))
                 Rectangle()
-                    .fill(Color.orange)
+                    .fill(isObsidian ? Obsidian.text.opacity(0.7) : Color.orange)
                     .frame(width: geometry.size.width * progress)
             }
         }
-        .frame(height: 3)
+        .frame(height: isObsidian ? 1 : 3)
         .animation(.linear(duration: 0.1), value: scrollProgress)
         .animation(.linear(duration: 0.1), value: commentsScrollProgress)
     }
@@ -378,6 +456,51 @@ struct DetailView: View {
 
     @ViewBuilder
     private func storyInfoBar(for story: HNItem) -> some View {
+        if isObsidian { obsidianInfoBar(for: story) } else { classicInfoBar(for: story) }
+    }
+
+    private func obsidianInfoBar(for story: HNItem) -> some View {
+        let sc = viewModel.textScale
+        var parts: [String] = []
+        if story.type == "comment" {
+            if let by = story.by { parts.append("comment by \(by)") }
+        } else {
+            if let d = story.displayDomain { parts.append(d) }
+            if let p = story.score { parts.append("\(p) pts") }
+            if let by = story.by { parts.append(by) }
+        }
+        parts.append(story.timeAgo)
+        if let n = story.descendants, story.type != "comment" { parts.append("\(n) replies") }
+        return VStack(alignment: .leading, spacing: 8) {
+            Text(story.type == "comment" ? (story.storyTitle ?? "Comment") : (story.title ?? "Untitled"))
+                .font(Obsidian.serif(21 * sc))
+                .foregroundStyle(Obsidian.text)
+                .lineLimit(2)
+                .fixedSize(horizontal: false, vertical: true)
+            HStack(spacing: 0) {
+                Text(parts.joined(separator: " · "))
+                    .font(Obsidian.mono(10 * sc))
+                    .foregroundStyle(Obsidian.text3)
+                    .lineLimit(1)
+                if let by = story.by {
+                    Spacer(minLength: 12)
+                    TextAction(title: "@\(by.lowercased())") {
+                        if let url = URL(string: "https://news.ycombinator.com/user?id=\(by)") {
+                            viewModel.navigateToProfile(url: url)
+                        }
+                    }
+                }
+            }
+        }
+        .padding(.horizontal, 22)
+        .padding(.vertical, 14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Obsidian.panel)
+        Hairline()
+    }
+
+    @ViewBuilder
+    private func classicInfoBar(for story: HNItem) -> some View {
         VStack(alignment: .leading, spacing: 3) {
             if story.type == "comment" {
                 HStack(alignment: .firstTextBaseline, spacing: 4) {
@@ -461,7 +584,7 @@ struct DetailView: View {
         .padding(.horizontal, 12)
         .padding(.vertical, 6)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(.bar)
+        .background(isObsidian ? AnyShapeStyle(Obsidian.panel) : AnyShapeStyle(.bar))
         Divider()
     }
 
@@ -531,14 +654,21 @@ struct DetailView: View {
     }
 
     private var webLoadingOverlay: some View {
-        Color(.windowBackgroundColor)
+        (isObsidian ? Obsidian.panel : Color(.windowBackgroundColor))
             .overlay {
-                Color.gray
-                    .phaseAnimator([false, true]) { content, phase in
-                        content.opacity(phase ? 0.25 : 0.0)
-                    } animation: { _ in
-                        .easeInOut(duration: 1.5)
-                    }
+                if isObsidian {
+                    Text("loading…")
+                        .font(Obsidian.mono(11))
+                        .foregroundStyle(Obsidian.text3)
+                        .phaseAnimator([0.3, 1.0]) { v, p in v.opacity(p) } animation: { _ in .easeInOut(duration: 0.9) }
+                } else {
+                    Color.gray
+                        .phaseAnimator([false, true]) { content, phase in
+                            content.opacity(phase ? 0.25 : 0.0)
+                        } animation: { _ in
+                            .easeInOut(duration: 1.5)
+                        }
+                }
             }
     }
 
@@ -588,7 +718,31 @@ struct DetailView: View {
         }
     }
 
+    @ViewBuilder
     private func webErrorView(error: String, url: URL?) -> some View {
+        if isObsidian {
+            VStack(alignment: .leading, spacing: 12) {
+                Text("couldn’t load this page")
+                    .font(Obsidian.serif(24, .light))
+                    .foregroundStyle(Obsidian.text)
+                Text(error)
+                    .font(Obsidian.mono(10.5))
+                    .foregroundStyle(Obsidian.text3)
+                if let url {
+                    TextAction(title: "open in browser ↗") { NSWorkspace.shared.open(url) }
+                        .padding(.top, 6)
+                }
+            }
+            .frame(maxWidth: 420, alignment: .leading)
+            .padding(32)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(Obsidian.panel)
+        } else {
+            classicErrorView(error: error, url: url)
+        }
+    }
+
+    private func classicErrorView(error: String, url: URL?) -> some View {
         VStack(spacing: 12) {
             Image(systemName: "exclamationmark.triangle")
                 .font(.system(size: 36 * viewModel.textScale))
