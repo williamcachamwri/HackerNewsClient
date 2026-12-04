@@ -28,6 +28,7 @@ struct Hacker_NewsApp: App {
     private let updaterController: SPUStandardUpdaterController
     @StateObject private var checkForUpdatesViewModel: CheckForUpdatesViewModel
     @FocusedValue(\.feedViewModel) private var feedViewModel
+    @FocusedValue(\.styleController) private var styleController
 
     init() {
         ArticleWebView.precompileAdBlockRules()
@@ -128,6 +129,14 @@ struct Hacker_NewsApp: App {
                 }
                 .keyboardShortcut("r", modifiers: [.command, .shift])
                 .disabled(feedViewModel == nil || feedViewModel?.selectedStory == nil || feedViewModel?.selectedStory?.displayURL == nil || feedViewModel?.selectedStory?.type == "comment")
+
+                Divider()
+
+                Button("Toggle Interface Style") {
+                    styleController?.toggle()
+                }
+                .keyboardShortcut("t", modifiers: [.command, .option])
+                .disabled(styleController == nil)
 
                 Divider()
 
